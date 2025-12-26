@@ -1,0 +1,839 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Network Topology</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: Arial, sans-serif; overflow: hidden; background: #1a1a2e; }
+        #container { width: 100vw; height: 100vh; }
+        #info {
+            position: absolute; top: 10px; left: 10px;
+            background: rgba(255,255,255,0.95); padding: 15px;
+            border-radius: 8px; font-size: 13px; max-width: 320px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+        }
+        #info h3 { margin-bottom: 10px; color: #333; }
+        #info p { margin: 5px 0; color: #555; }
+        #info .section { margin-top: 10px; padding-top: 8px; border-top: 1px solid #ddd; }
+        #info .hint { font-size: 11px; color: #888; }
+        #controls {
+            position: absolute; bottom: 10px; left: 10px;
+            background: rgba(255,255,255,0.95); padding: 10px; border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+        }
+        #controls button { 
+            margin: 2px; padding: 8px 12px; cursor: pointer; 
+            border: 1px solid #ccc; border-radius: 4px; background: #fff;
+            transition: background 0.2s;
+        }
+        #controls button:hover { background: #e8e8e8; }
+        #controls button.active { background: #4c6ef5; color: white; border-color: #364fc7; }
+        #selectedNode {
+            position: absolute; top: 10px; right: 10px;
+            background: rgba(255,255,255,0.95); padding: 12px;
+            border-radius: 8px; min-width: 220px; display: none;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+        }
+        #selectedNode h4 { margin-bottom: 8px; color: #333; }
+        #selectedNode .coords { font-family: monospace; font-size: 12px; color: #666; margin-top: 8px; }
+        #selectedNode .coords label { display: inline-block; margin: 2px 4px; }
+        #selectedNode input[type="number"] {
+            width: 70px; padding: 4px; margin: 2px;
+            border: 1px solid #ccc; border-radius: 3px;
+        }
+        #selectedNode button { margin-top: 8px; padding: 4px 12px; cursor: pointer; }
+        #exportPanel {
+            position: absolute; bottom: 10px; right: 10px;
+            background: rgba(255,255,255,0.95); padding: 10px; border-radius: 8px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.3);
+        }
+        #exportPanel button {
+            padding: 10px 16px; cursor: pointer;
+            background: #51cf66; color: white; border: none;
+            border-radius: 4px; font-weight: bold;
+        }
+        #exportPanel button:hover { background: #40c057; }
+        #contextMenu {
+            position: absolute;
+            display: none;
+            background: rgba(255,255,255,0.98);
+            border-radius: 8px;
+            box-shadow: 0 4px 20px rgba(0,0,0,0.3);
+            padding: 8px 0;
+            min-width: 200px;
+            z-index: 1000;
+        }
+        #contextMenu .menu-item {
+            padding: 10px 16px;
+            cursor: pointer;
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            transition: background 0.15s;
+        }
+        #contextMenu .menu-item:hover {
+            background: #e8f4ff;
+        }
+        #contextMenu .menu-item .icon {
+            width: 20px;
+            text-align: center;
+        }
+        #contextMenu .menu-divider {
+            height: 1px;
+            background: #ddd;
+            margin: 6px 0;
+        }
+        #contextMenu .menu-header {
+            padding: 8px 16px;
+            font-weight: bold;
+            color: #333;
+            border-bottom: 1px solid #eee;
+            margin-bottom: 4px;
+        }
+    </style>
+</head>
+<body>
+    <div id="container"></div>
+    <div id="contextMenu">
+        <div class="menu-header" id="contextNodeName">Node</div>
+        <div class="menu-item" onclick="bringConnectedHalfway()">
+            <span class="icon">↙️</span> Bring Connected Halfway
+        </div>
+        <div class="menu-item" onclick="bringConnectedFully()">
+            <span class="icon">⏺️</span> Bring Connected Here
+        </div>
+        <div class="menu-divider"></div>
+        <div class="menu-item" onclick="pushCloseNodesAway()">
+            <span class="icon">↔️</span> Push Close Nodes Away
+        </div>
+        <div class="menu-divider"></div>
+        <div class="menu-item" onclick="toggleNodeLabel()">
+            <span class="icon">🏷️</span> Toggle Label
+        </div>
+        <div class="menu-divider"></div>
+        <div class="menu-item" onclick="highlightConnected()">
+            <span class="icon">✨</span> Highlight Connected
+        </div>
+        <div class="menu-item" onclick="clearHighlights()">
+            <span class="icon">🔲</span> Clear Highlights
+        </div>
+    </div>
+    <div id="info">
+        <h3>🌐 3D Network Topology</h3>
+        <p><strong>Navigation:</strong></p>
+        <p>🖱️ Left drag (empty): Rotate view</p>
+        <p>🖱️ Right drag: Pan view</p>
+        <p>🖱️ Scroll: Zoom</p>
+        <div class="section">
+            <p><strong>Edit Nodes:</strong></p>
+            <p>✋ Drag node: Move in X/Y</p>
+            <p>🔄 Scroll on node: Move Z (up/down)</p>
+            <p>📋 Right-click node: Context menu</p>
+            <p class="hint">Nodes highlight when hoverable</p>
+        </div>
+        <p id="stats" class="section"></p>
+    </div>
+    <div id="selectedNode">
+        <h4>📍 <span id="nodeName">Node</span></h4>
+        <div id="nodeType"></div>
+        <div class="coords">
+            <label>X: <input type="number" id="posX" step="10"></label>
+            <label>Y: <input type="number" id="posY" step="10"></label>
+            <label>Z: <input type="number" id="posZ" step="10"></label>
+        </div>
+        <button onclick="applyManualPosition()">Apply</button>
+        <button onclick="hideNodePanel()">Close</button>
+    </div>
+    <div id="controls">
+        <button onclick="resetView()">Reset View</button>
+        <button onclick="toggleLabels()" id="labelBtn">Hide Labels</button>
+        <button onclick="toggleAutoRotate()" id="rotateBtn">Auto Rotate</button>
+        <button onclick="resetPositions()">Reset Positions</button>
+    </div>
+    <div id="exportPanel">
+        <button onclick="exportJSON()">📥 Export JSON</button>
+        <p style="font-size: 11px; color: #666; margin-top: 5px;">For import into simple_ntm</p>
+    </div>
+    
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+    <script>
+        // Original data (for reset)
+        const originalNodes = [{"id": "device_001", "name": "Device-001", "type": "l2_switch", "x": 588, "y": 230, "z": 100.0, "color": "#51cf66"}, {"id": "device_002", "name": "Device-002", "type": "l2_switch", "x": 275, "y": 731, "z": 92.42424242424242, "color": "#51cf66"}, {"id": "device_003", "name": "Device-003", "type": "l2_switch", "x": 1013, "y": 726, "z": 90.9090909090909, "color": "#51cf66"}, {"id": "device_004", "name": "Device-004", "type": "l2_switch", "x": 1032, "y": -27, "z": 98.48484848484848, "color": "#51cf66"}, {"id": "device_005", "name": "Device-005", "type": "server", "x": 1187, "y": -50, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_006", "name": "Device-006", "type": "server", "x": 952, "y": 490, "z": 6.0606060606060606, "color": "#6c757d"}, {"id": "device_007", "name": "Device-007", "type": "server", "x": 1178, "y": 42, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_008", "name": "Device-008", "type": "server", "x": 1110, "y": 149, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_009", "name": "Device-009", "type": "server", "x": 1162, "y": 115, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_010", "name": "Device-010", "type": "server", "x": 953, "y": 503, "z": 6.0606060606060606, "color": "#6c757d"}, {"id": "device_011", "name": "Device-011", "type": "l2_switch", "x": 703, "y": 652, "z": 56.06060606060606, "color": "#51cf66"}, {"id": "device_012", "name": "Device-012", "type": "server", "x": 931, "y": 529, "z": 6.0606060606060606, "color": "#6c757d"}, {"id": "device_013", "name": "Device-013", "type": "server", "x": 921, "y": 521, "z": 6.0606060606060606, "color": "#6c757d"}, {"id": "device_014", "name": "Device-014", "type": "server", "x": 917, "y": 529, "z": 6.0606060606060606, "color": "#6c757d"}, {"id": "device_015", "name": "Device-015", "type": "server", "x": 899, "y": 529, "z": 6.0606060606060606, "color": "#6c757d"}, {"id": "device_016", "name": "Device-016", "type": "server", "x": 886, "y": 529, "z": 6.0606060606060606, "color": "#6c757d"}, {"id": "device_017", "name": "Device-017", "type": "server", "x": 876, "y": 523, "z": 6.0606060606060606, "color": "#6c757d"}, {"id": "device_018", "name": "Device-018", "type": "server", "x": 871, "y": 511, "z": 6.0606060606060606, "color": "#6c757d"}, {"id": "device_019", "name": "Device-019", "type": "server", "x": 864, "y": 501, "z": 6.0606060606060606, "color": "#6c757d"}, {"id": "device_020", "name": "Device-020", "type": "server", "x": 851, "y": 490, "z": 6.0606060606060606, "color": "#6c757d"}, {"id": "device_021", "name": "Device-021", "type": "server", "x": 1164, "y": -6, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_022", "name": "Device-022", "type": "server", "x": 1122, "y": -83, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_023", "name": "Device-023", "type": "server", "x": 857, "y": 477, "z": 6.0606060606060606, "color": "#6c757d"}, {"id": "device_024", "name": "Device-024", "type": "server", "x": 869, "y": 471, "z": 6.0606060606060606, "color": "#6c757d"}, {"id": "device_025", "name": "Device-025", "type": "server", "x": 873, "y": 459, "z": 6.0606060606060606, "color": "#6c757d"}, {"id": "device_026", "name": "Device-026", "type": "l2_switch", "x": 425, "y": 396, "z": 56.06060606060606, "color": "#51cf66"}, {"id": "device_027", "name": "Device-027", "type": "server", "x": 899, "y": 451, "z": 6.0606060606060606, "color": "#6c757d"}, {"id": "device_028", "name": "Device-028", "type": "server", "x": 912, "y": 451, "z": 6.0606060606060606, "color": "#6c757d"}, {"id": "device_029", "name": "Device-029", "type": "server", "x": 925, "y": 451, "z": 6.0606060606060606, "color": "#6c757d"}, {"id": "device_030", "name": "Device-030", "type": "server", "x": 940, "y": 452, "z": 6.0606060606060606, "color": "#6c757d"}, {"id": "device_031", "name": "Device-031", "type": "server", "x": 652, "y": -51, "z": 3.0303030303030303, "color": "#6c757d"}, {"id": "device_032", "name": "Device-032", "type": "server", "x": 1163, "y": 182, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_033", "name": "Device-033", "type": "server", "x": 954, "y": 474, "z": 4.545454545454546, "color": "#6c757d"}, {"id": "device_034", "name": "Device-034", "type": "server", "x": 154, "y": 98, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_035", "name": "Device-035", "type": "server", "x": 446, "y": 119, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_036", "name": "Device-036", "type": "server", "x": 188, "y": -7, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_037", "name": "Device-037", "type": "server", "x": 279, "y": -53, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_038", "name": "Device-038", "type": "server", "x": 252, "y": 74, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_039", "name": "Device-039", "type": "server", "x": 386, "y": -69, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_040", "name": "Device-040", "type": "server", "x": 345, "y": 126, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_041", "name": "Device-041", "type": "server", "x": 339, "y": 26, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_042", "name": "Device-042", "type": "server", "x": 441, "y": 17, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_043", "name": "Device-043", "type": "server", "x": 127, "y": 778, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_044", "name": "Device-044", "type": "server", "x": 212, "y": 782, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_045", "name": "Device-045", "type": "server", "x": 58, "y": 743, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_046", "name": "Device-046", "type": "l2_switch", "x": 134, "y": 599, "z": 51.515151515151516, "color": "#51cf66"}, {"id": "device_047", "name": "Device-047", "type": "server", "x": 1156, "y": 788, "z": 1.5151515151515151, "color": "#6c757d"}, {"id": "device_048", "name": "Device-048", "type": "l2_switch", "x": 1078, "y": 676, "z": 51.515151515151516, "color": "#51cf66"}, {"id": "device_049", "name": "Device-049", "type": "l2_switch", "x": 919, "y": 797, "z": 51.515151515151516, "color": "#51cf66"}];
+        const edges = [{"source": "device_002", "target": "device_001", "interface1": "Port 8", "interface2": "Port 1"}, {"source": "device_003", "target": "device_001", "interface1": "Port 9", "interface2": "Port 1"}, {"source": "device_004", "target": "device_001", "interface1": "Port 1", "interface2": "Port 1"}, {"source": "device_002", "target": "device_003", "interface1": "Port 8", "interface2": "Port 9"}, {"source": "device_004", "target": "device_003", "interface1": "Port 1", "interface2": "Port 9"}, {"source": "device_004", "target": "device_002", "interface1": "Port 1", "interface2": "Port 8"}, {"source": "device_004", "target": "device_005", "interface1": "Port 7", "interface2": "eth0"}, {"source": "device_004", "target": "device_006", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_007", "interface1": "Port 7", "interface2": "eth0"}, {"source": "device_004", "target": "device_008", "interface1": "Port 7", "interface2": "eth0"}, {"source": "device_004", "target": "device_009", "interface1": "Port 2", "interface2": "eth0"}, {"source": "device_004", "target": "device_010", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_011", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_012", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_013", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_014", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_015", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_016", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_017", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_018", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_019", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_020", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_021", "interface1": "Port 7", "interface2": "eth0"}, {"source": "device_004", "target": "device_022", "interface1": "Port 7", "interface2": "eth0"}, {"source": "device_004", "target": "device_023", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_024", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_025", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_026", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_027", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_028", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_029", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_030", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_031", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_004", "target": "device_032", "interface1": "Port 7", "interface2": "eth0"}, {"source": "device_004", "target": "device_033", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_034", "interface1": "Port 3", "interface2": "eth0"}, {"source": "device_001", "target": "device_006", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_035", "interface1": "Port 7", "interface2": "eth0"}, {"source": "device_001", "target": "device_010", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_036", "interface1": "Port 3", "interface2": "eth0"}, {"source": "device_001", "target": "device_011", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_037", "interface1": "Port 2", "interface2": "eth0"}, {"source": "device_001", "target": "device_038", "interface1": "Port 2", "interface2": "eth0"}, {"source": "device_001", "target": "device_012", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_039", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_001", "target": "device_013", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_014", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_015", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_016", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_017", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_018", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_019", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_040", "interface1": "Port 3", "interface2": "eth0"}, {"source": "device_001", "target": "device_020", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_023", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_024", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_025", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_026", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_041", "interface1": "Port 7", "interface2": "eth0"}, {"source": "device_001", "target": "device_027", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_028", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_029", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_030", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_031", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_001", "target": "device_042", "interface1": "Port 3", "interface2": "eth0"}, {"source": "device_002", "target": "device_006", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_010", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_011", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_012", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_013", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_014", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_015", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_016", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_017", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_018", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_019", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_020", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_023", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_024", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_025", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_026", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_027", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_028", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_029", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_030", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_043", "interface1": "Port 3", "interface2": "eth0"}, {"source": "device_002", "target": "device_044", "interface1": "Port 1", "interface2": "eth0"}, {"source": "device_002", "target": "device_045", "interface1": "Port 2", "interface2": "eth0"}, {"source": "device_002", "target": "device_033", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_002", "target": "device_046", "interface1": "Port 8", "interface2": "eth0"}, {"source": "device_003", "target": "device_006", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_010", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_047", "interface1": "Port 7", "interface2": "eth0"}, {"source": "device_003", "target": "device_011", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_012", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_013", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_014", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_015", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_016", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_017", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_018", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_019", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_020", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_023", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_024", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_025", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_026", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_027", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_028", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_029", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_030", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_033", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_048", "interface1": "Port 9", "interface2": "eth0"}, {"source": "device_003", "target": "device_049", "interface1": "Port 6", "interface2": "eth0"}];
+        
+        // Working copy of nodes
+        let nodes = JSON.parse(JSON.stringify(originalNodes));
+        
+        let scene, camera, renderer, controls;
+        let nodeObjects = {};
+        let nodeMeshes = [];
+        let labelSprites = {};
+        let edgeLines = [];
+        let showLabels = true;
+        let autoRotate = false;
+        
+        // Interaction state
+        let hoveredNode = null;
+        let draggedNode = null;
+        let isDragging = false;
+        let scrollTargetNode = null;  // Track node being scrolled
+        let scrollTimeout = null;     // Timeout to clear scroll target
+        let contextMenuNode = null;   // Node that was right-clicked
+        let highlightedNodes = [];    // Currently highlighted nodes
+        let dragPlane = new THREE.Plane();
+        let intersection = new THREE.Vector3();
+        let offset = new THREE.Vector3();
+        let raycaster = new THREE.Raycaster();
+        let mouse = new THREE.Vector2();
+        
+        // Center offset
+        let centerX = 0, centerY = 0, centerZ = 0;
+        
+        // Original colors for unhover
+        let originalColors = {};
+        
+        function init() {
+            // Scene setup
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x1a1a2e);
+            
+            // Camera
+            camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 1, 10000);
+            camera.position.set(500, 500, 500);
+            
+            // Renderer
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.getElementById('container').appendChild(renderer.domElement);
+            
+            // Controls
+            controls = new THREE.OrbitControls(camera, renderer.domElement);
+            controls.enableDamping = true;
+            controls.dampingFactor = 0.05;
+            controls.mouseButtons = {
+                LEFT: THREE.MOUSE.ROTATE,
+                MIDDLE: THREE.MOUSE.DOLLY,
+                RIGHT: THREE.MOUSE.PAN
+            };
+            
+            // Lighting
+            scene.add(new THREE.AmbientLight(0xffffff, 0.6));
+            const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+            dirLight.position.set(200, 500, 300);
+            scene.add(dirLight);
+            
+            // Calculate center
+            nodes.forEach(n => { centerX += n.x; centerY += n.y; centerZ += n.z; });
+            centerX /= nodes.length; 
+            centerY /= nodes.length; 
+            centerZ /= nodes.length;
+            
+            // Create nodes
+            nodes.forEach(node => {
+                const geo = new THREE.SphereGeometry(18, 32, 32);
+                const mat = new THREE.MeshPhongMaterial({ 
+                    color: node.color, 
+                    shininess: 100,
+                    emissive: 0x000000
+                });
+                const sphere = new THREE.Mesh(geo, mat);
+                sphere.position.set(node.x - centerX, node.z, node.y - centerY);
+                sphere.userData = { node: node, originalColor: node.color };
+                scene.add(sphere);
+                nodeObjects[node.id] = sphere;
+                nodeMeshes.push(sphere);
+                originalColors[node.id] = node.color;
+                
+                // Label
+                const sprite = createLabel(node.name);
+                sprite.position.copy(sphere.position);
+                sprite.position.y += 35;
+                scene.add(sprite);
+                labelSprites[node.id] = sprite;
+            });
+            
+            // Create edges
+            createEdges();
+            
+            // Grid
+            const grid = new THREE.GridHelper(1000, 20, 0x444444, 0x333333);
+            grid.position.y = -100;
+            scene.add(grid);
+            
+            // Stats
+            document.getElementById('stats').innerHTML = 
+                '<strong>Nodes:</strong> ' + nodes.length + ' | <strong>Edges:</strong> ' + edges.length;
+            
+            // Event listeners
+            const canvas = renderer.domElement;
+            canvas.addEventListener('pointerdown', onPointerDown);
+            canvas.addEventListener('pointermove', onPointerMove);
+            canvas.addEventListener('pointerup', onPointerUp);
+            canvas.addEventListener('wheel', onWheel, { passive: false });
+            canvas.addEventListener('contextmenu', onContextMenu);
+            document.addEventListener('click', hideContextMenu);
+            window.addEventListener('resize', onResize);
+            
+            animate();
+        }
+        
+        function createLabel(text) {
+            const canvas = document.createElement('canvas');
+            const ctx = canvas.getContext('2d');
+            canvas.width = 256; 
+            canvas.height = 64;
+            ctx.fillStyle = 'rgba(255,255,255,0.9)';
+            ctx.fillRect(0, 0, 256, 64);
+            ctx.strokeStyle = '#888';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(1, 1, 254, 62);
+            ctx.font = 'bold 20px Arial';
+            ctx.fillStyle = '#333';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(text, 128, 32);
+            const texture = new THREE.CanvasTexture(canvas);
+            const mat = new THREE.SpriteMaterial({ map: texture });
+            const sprite = new THREE.Sprite(mat);
+            sprite.scale.set(80, 20, 1);
+            return sprite;
+        }
+        
+        function createEdges() {
+            edgeLines.forEach(line => scene.remove(line));
+            edgeLines = [];
+            
+            edges.forEach(edge => {
+                const src = nodeObjects[edge.source];
+                const tgt = nodeObjects[edge.target];
+                if (src && tgt) {
+                    const geo = new THREE.BufferGeometry().setFromPoints([
+                        src.position.clone(), 
+                        tgt.position.clone()
+                    ]);
+                    const mat = new THREE.LineBasicMaterial({ 
+                        color: 0x888888, 
+                        transparent: true, 
+                        opacity: 0.6 
+                    });
+                    const line = new THREE.Line(geo, mat);
+                    line.userData = { source: edge.source, target: edge.target };
+                    scene.add(line);
+                    edgeLines.push(line);
+                }
+            });
+        }
+        
+        function updateEdges() {
+            edgeLines.forEach(line => {
+                const src = nodeObjects[line.userData.source];
+                const tgt = nodeObjects[line.userData.target];
+                if (src && tgt) {
+                    const positions = line.geometry.attributes.position.array;
+                    positions[0] = src.position.x;
+                    positions[1] = src.position.y;
+                    positions[2] = src.position.z;
+                    positions[3] = tgt.position.x;
+                    positions[4] = tgt.position.y;
+                    positions[5] = tgt.position.z;
+                    line.geometry.attributes.position.needsUpdate = true;
+                }
+            });
+        }
+        
+        function updateMouse(event) {
+            const rect = renderer.domElement.getBoundingClientRect();
+            mouse.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
+            mouse.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+        }
+        
+        function getIntersectedNode() {
+            raycaster.setFromCamera(mouse, camera);
+            const intersects = raycaster.intersectObjects(nodeMeshes);
+            return intersects.length > 0 ? intersects[0].object : null;
+        }
+        
+        function highlightNode(mesh) {
+            if (mesh && mesh !== hoveredNode) {
+                // Unhighlight previous
+                if (hoveredNode && hoveredNode !== draggedNode) {
+                    hoveredNode.material.emissive.setHex(0x000000);
+                    hoveredNode.scale.set(1, 1, 1);
+                }
+                // Highlight new
+                mesh.material.emissive.setHex(0x444444);
+                mesh.scale.set(1.15, 1.15, 1.15);
+                hoveredNode = mesh;
+                renderer.domElement.style.cursor = 'grab';
+            } else if (!mesh && hoveredNode && hoveredNode !== draggedNode) {
+                hoveredNode.material.emissive.setHex(0x000000);
+                hoveredNode.scale.set(1, 1, 1);
+                hoveredNode = null;
+                renderer.domElement.style.cursor = 'auto';
+            }
+        }
+        
+        function onPointerDown(event) {
+            if (event.button !== 0) return; // Left click only
+            
+            updateMouse(event);
+            const intersected = getIntersectedNode();
+            
+            // Clear scroll target when clicking
+            scrollTargetNode = null;
+            if (scrollTimeout) clearTimeout(scrollTimeout);
+            
+            if (intersected) {
+                event.stopPropagation();
+                
+                // Start dragging
+                draggedNode = intersected;
+                isDragging = true;
+                controls.enabled = false;
+                
+                // Highlight as dragging
+                draggedNode.material.emissive.setHex(0x666666);
+                draggedNode.scale.set(1.2, 1.2, 1.2);
+                renderer.domElement.style.cursor = 'grabbing';
+                
+                // Create drag plane facing camera
+                const cameraDirection = new THREE.Vector3();
+                camera.getWorldDirection(cameraDirection);
+                dragPlane.setFromNormalAndCoplanarPoint(cameraDirection, draggedNode.position);
+                
+                // Calculate offset
+                raycaster.ray.intersectPlane(dragPlane, intersection);
+                offset.copy(draggedNode.position).sub(intersection);
+                
+                // Show node panel
+                showNodePanel(draggedNode.userData.node);
+            }
+        }
+        
+        function onPointerMove(event) {
+            updateMouse(event);
+            
+            if (isDragging && draggedNode) {
+                // Dragging a node
+                raycaster.setFromCamera(mouse, camera);
+                if (raycaster.ray.intersectPlane(dragPlane, intersection)) {
+                    draggedNode.position.copy(intersection.add(offset));
+                    
+                    // Update label
+                    const nodeId = draggedNode.userData.node.id;
+                    if (labelSprites[nodeId]) {
+                        labelSprites[nodeId].position.copy(draggedNode.position);
+                        labelSprites[nodeId].position.y += 35;
+                    }
+                    
+                    // Update node data
+                    updateNodeData(draggedNode);
+                    updateEdges();
+                    updateNodePanel(draggedNode.userData.node);
+                }
+            } else {
+                // Just hovering - check for intersections
+                const intersected = getIntersectedNode();
+                highlightNode(intersected);
+            }
+        }
+        
+        function onPointerUp(event) {
+            if (isDragging && draggedNode) {
+                isDragging = false;
+                controls.enabled = true;
+                
+                // Keep selected appearance but less intense
+                draggedNode.material.emissive.setHex(0x333333);
+                draggedNode.scale.set(1.1, 1.1, 1.1);
+                renderer.domElement.style.cursor = 'grab';
+                
+                draggedNode = null;
+            }
+        }
+        
+        function onWheel(event) {
+            updateMouse(event);
+            
+            // Use existing scroll target or find new one under cursor
+            let targetNode = scrollTargetNode;
+            if (!targetNode) {
+                targetNode = getIntersectedNode();
+            }
+            
+            if (targetNode) {
+                event.preventDefault();
+                event.stopPropagation();
+                
+                // Set/refresh scroll target with timeout
+                scrollTargetNode = targetNode;
+                if (scrollTimeout) clearTimeout(scrollTimeout);
+                scrollTimeout = setTimeout(() => { scrollTargetNode = null; }, 500);
+                
+                // Move node up/down (Z axis in our coordinate system = Y in Three.js)
+                const delta = event.deltaY > 0 ? -15 : 15;
+                targetNode.position.y += delta;
+                
+                // Update label
+                const nodeId = targetNode.userData.node.id;
+                if (labelSprites[nodeId]) {
+                    labelSprites[nodeId].position.y = targetNode.position.y + 35;
+                }
+                
+                // Update data
+                updateNodeData(targetNode);
+                updateEdges();
+                showNodePanel(targetNode.userData.node);
+                
+                // Keep highlight on the node being scrolled
+                if (targetNode !== hoveredNode) {
+                    highlightNode(targetNode);
+                }
+            }
+        }
+        
+        function updateNodeData(mesh) {
+            const node = mesh.userData.node;
+            node.x = Math.round(mesh.position.x + centerX);
+            node.y = Math.round(mesh.position.z + centerY);
+            node.z = Math.round(mesh.position.y);
+        }
+        
+        function showNodePanel(node) {
+            document.getElementById('selectedNode').style.display = 'block';
+            document.getElementById('nodeName').textContent = node.name;
+            document.getElementById('nodeType').innerHTML = 
+                '<span style="color:' + node.color + '">●</span> ' + node.type;
+            updateNodePanel(node);
+        }
+        
+        function updateNodePanel(node) {
+            document.getElementById('posX').value = node.x;
+            document.getElementById('posY').value = node.y;
+            document.getElementById('posZ').value = node.z;
+        }
+        
+        function hideNodePanel() {
+            document.getElementById('selectedNode').style.display = 'none';
+            // Unhighlight all (except highlighted nodes)
+            nodeMeshes.forEach(m => {
+                if (!highlightedNodes.includes(m)) {
+                    m.material.emissive.setHex(0x000000);
+                    m.scale.set(1, 1, 1);
+                }
+            });
+            hoveredNode = null;
+        }
+        
+        // Context menu functions
+        function onContextMenu(event) {
+            event.preventDefault();
+            
+            updateMouse(event);
+            const intersected = getIntersectedNode();
+            
+            if (intersected) {
+                contextMenuNode = intersected;
+                const menu = document.getElementById('contextMenu');
+                const nodeName = intersected.userData.node.name;
+                document.getElementById('contextNodeName').textContent = nodeName;
+                
+                // Position menu at click location
+                menu.style.left = event.clientX + 'px';
+                menu.style.top = event.clientY + 'px';
+                menu.style.display = 'block';
+                
+                // Adjust if off-screen
+                const rect = menu.getBoundingClientRect();
+                if (rect.right > window.innerWidth) {
+                    menu.style.left = (event.clientX - rect.width) + 'px';
+                }
+                if (rect.bottom > window.innerHeight) {
+                    menu.style.top = (event.clientY - rect.height) + 'px';
+                }
+            }
+        }
+        
+        function hideContextMenu() {
+            document.getElementById('contextMenu').style.display = 'none';
+        }
+        
+        function getConnectedNodes(node) {
+            const connectedIds = [];
+            edges.forEach(edge => {
+                if (edge.source === node.id) connectedIds.push(edge.target);
+                if (edge.target === node.id) connectedIds.push(edge.source);
+            });
+            return connectedIds.map(id => nodeObjects[id]).filter(Boolean);
+        }
+        
+        function bringConnectedHalfway() {
+            if (!contextMenuNode) return;
+            hideContextMenu();
+            
+            const targetPos = contextMenuNode.position;
+            const connected = getConnectedNodes(contextMenuNode.userData.node);
+            
+            connected.forEach(mesh => {
+                // Move halfway to target
+                mesh.position.x += (targetPos.x - mesh.position.x) * 0.5;
+                mesh.position.y += (targetPos.y - mesh.position.y) * 0.5;
+                mesh.position.z += (targetPos.z - mesh.position.z) * 0.5;
+                
+                // Update label
+                const nodeId = mesh.userData.node.id;
+                if (labelSprites[nodeId]) {
+                    labelSprites[nodeId].position.copy(mesh.position);
+                    labelSprites[nodeId].position.y += 35;
+                }
+                
+                // Update data
+                updateNodeData(mesh);
+            });
+            
+            updateEdges();
+        }
+        
+        function bringConnectedFully() {
+            if (!contextMenuNode) return;
+            hideContextMenu();
+            
+            const targetPos = contextMenuNode.position;
+            const connected = getConnectedNodes(contextMenuNode.userData.node);
+            
+            // Arrange connected nodes in a circle around target
+            const radius = 60;
+            connected.forEach((mesh, i) => {
+                const angle = (i / connected.length) * Math.PI * 2;
+                mesh.position.x = targetPos.x + Math.cos(angle) * radius;
+                mesh.position.z = targetPos.z + Math.sin(angle) * radius;
+                mesh.position.y = targetPos.y;
+                
+                // Update label
+                const nodeId = mesh.userData.node.id;
+                if (labelSprites[nodeId]) {
+                    labelSprites[nodeId].position.copy(mesh.position);
+                    labelSprites[nodeId].position.y += 35;
+                }
+                
+                // Update data
+                updateNodeData(mesh);
+            });
+            
+            updateEdges();
+        }
+        
+        function pushCloseNodesAway() {
+            if (!contextMenuNode) return;
+            hideContextMenu();
+            
+            const centerPos = contextMenuNode.position;
+            const pushRadius = 150;  // Nodes within this distance get pushed
+            const pushStrength = 80; // How far to push
+            
+            nodeMeshes.forEach(mesh => {
+                if (mesh === contextMenuNode) return;
+                
+                const dx = mesh.position.x - centerPos.x;
+                const dy = mesh.position.y - centerPos.y;
+                const dz = mesh.position.z - centerPos.z;
+                const dist = Math.sqrt(dx*dx + dy*dy + dz*dz);
+                
+                if (dist < pushRadius && dist > 0) {
+                    // Normalize and push away
+                    const factor = pushStrength * (1 - dist/pushRadius);
+                    mesh.position.x += (dx/dist) * factor;
+                    mesh.position.y += (dy/dist) * factor;
+                    mesh.position.z += (dz/dist) * factor;
+                    
+                    // Update label
+                    const nodeId = mesh.userData.node.id;
+                    if (labelSprites[nodeId]) {
+                        labelSprites[nodeId].position.copy(mesh.position);
+                        labelSprites[nodeId].position.y += 35;
+                    }
+                    
+                    // Update data
+                    updateNodeData(mesh);
+                }
+            });
+            
+            updateEdges();
+        }
+        
+        function highlightConnected() {
+            if (!contextMenuNode) return;
+            hideContextMenu();
+            
+            // Clear previous highlights
+            clearHighlights();
+            
+            const connected = getConnectedNodes(contextMenuNode.userData.node);
+            
+            // Highlight the context node itself
+            contextMenuNode.material.emissive.setHex(0x0066ff);
+            contextMenuNode.scale.set(1.2, 1.2, 1.2);
+            highlightedNodes.push(contextMenuNode);
+            
+            // Highlight connected nodes
+            connected.forEach(mesh => {
+                mesh.material.emissive.setHex(0x00aa44);
+                mesh.scale.set(1.15, 1.15, 1.15);
+                highlightedNodes.push(mesh);
+            });
+        }
+        
+        function clearHighlights() {
+            highlightedNodes.forEach(mesh => {
+                mesh.material.emissive.setHex(0x000000);
+                mesh.scale.set(1, 1, 1);
+            });
+            highlightedNodes = [];
+        }
+        
+        function toggleNodeLabel() {
+            if (!contextMenuNode) return;
+            hideContextMenu();
+            
+            const nodeId = contextMenuNode.userData.node.id;
+            const label = labelSprites[nodeId];
+            
+            if (label) {
+                label.visible = !label.visible;
+            }
+        }
+        
+        function applyManualPosition() {
+            const x = parseFloat(document.getElementById('posX').value) || 0;
+            const y = parseFloat(document.getElementById('posY').value) || 0;
+            const z = parseFloat(document.getElementById('posZ').value) || 0;
+            
+            // Find which node is selected (shown in panel)
+            const nodeName = document.getElementById('nodeName').textContent;
+            const node = nodes.find(n => n.name === nodeName);
+            if (!node) return;
+            
+            node.x = x;
+            node.y = y;
+            node.z = z;
+            
+            const mesh = nodeObjects[node.id];
+            if (mesh) {
+                mesh.position.set(x - centerX, z, y - centerY);
+                if (labelSprites[node.id]) {
+                    labelSprites[node.id].position.copy(mesh.position);
+                    labelSprites[node.id].position.y += 35;
+                }
+                updateEdges();
+            }
+        }
+        
+        function animate() {
+            requestAnimationFrame(animate);
+            controls.autoRotate = autoRotate;
+            controls.autoRotateSpeed = 2;
+            controls.update();
+            renderer.render(scene, camera);
+        }
+        
+        function onResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+        
+        function resetView() { 
+            camera.position.set(500, 500, 500); 
+            controls.reset(); 
+        }
+        
+        function toggleLabels() { 
+            showLabels = !showLabels; 
+            Object.values(labelSprites).forEach(s => s.visible = showLabels);
+            document.getElementById('labelBtn').textContent = showLabels ? 'Hide Labels' : 'Show Labels';
+        }
+        
+        function toggleAutoRotate() { 
+            autoRotate = !autoRotate;
+            document.getElementById('rotateBtn').classList.toggle('active', autoRotate);
+        }
+        
+        function resetPositions() {
+            if (!confirm('Reset all nodes to original positions?')) return;
+            
+            nodes = JSON.parse(JSON.stringify(originalNodes));
+            
+            nodes.forEach(node => {
+                const mesh = nodeObjects[node.id];
+                if (mesh) {
+                    mesh.position.set(node.x - centerX, node.z, node.y - centerY);
+                    mesh.userData.node = node;
+                    if (labelSprites[node.id]) {
+                        labelSprites[node.id].position.copy(mesh.position);
+                        labelSprites[node.id].position.y += 35;
+                    }
+                }
+            });
+            updateEdges();
+            hideNodePanel();
+        }
+        
+        function exportJSON() {
+            const config = {
+                devices: [],
+                connections: [],
+                custom_icons: {},
+                device_types: [
+                    {"name": "l2_switch", "type": "l2_switch"},
+                    {"name": "l3_switch", "type": "l3_switch"},
+                    {"name": "firewall", "type": "firewall"},
+                    {"name": "router", "type": "router"},
+                    {"name": "server", "type": "server"},
+                    {"name": "hub", "type": "hub"},
+                    {"name": "access_point", "type": "access_point"}
+                ]
+            };
+            
+            nodes.forEach(node => {
+                const device = {
+                    id: node.id,
+                    name: node.name,
+                    type: node.type,
+                    x: Math.round(node.x),
+                    y: Math.round(node.y)
+                };
+                if (node.z !== 0) {
+                    device.z = Math.round(node.z);
+                }
+                config.devices.push(device);
+            });
+            
+            edges.forEach(edge => {
+                config.connections.push({
+                    device1: edge.source,
+                    device2: edge.target,
+                    interface1: edge.interface1 || "gi0/0",
+                    interface2: edge.interface2 || "gi0/0"
+                });
+            });
+            
+            const blob = new Blob([JSON.stringify(config, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'network_3d_export.json';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            
+            alert('JSON exported!\n\nImport into simple_ntm v0.46+ using:\nFile > Load Configuration');
+        }
+        
+        init();
+    </script>
+</body>
+</html>
